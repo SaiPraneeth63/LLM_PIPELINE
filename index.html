@@ -1,0 +1,1705 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>LLM Pipeline Explorer</title>
+
+  <!-- WHAT THIS DOES: Loads Plotly.js from a CDN so we can draw interactive 3D charts. -->
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+
+  <style>
+    /* WHAT THIS DOES: Sets up a clean light theme with centred content, max 1000px wide. */
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: "Segoe UI", system-ui, sans-serif;
+      background: #f5f7fa;
+      color: #1e1e1e;
+      display: flex;
+      justify-content: center;
+      padding: 32px 16px;
+    }
+
+    #app {
+      width: 100%;
+      max-width: 1000px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 2rem;
+      margin-bottom: 32px;
+      color: #1a1a2e;
+    }
+
+    /* WHAT THIS DOES: Each "part" (Tokenizer, Embeddings) gets a white card with a subtle shadow. */
+    .card {
+      background: #ffffff;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+      padding: 24px;
+      margin-bottom: 28px;
+    }
+
+    .card h2 {
+      font-size: 1.3rem;
+      margin-bottom: 16px;
+      color: #2c3e50;
+    }
+
+    /* WHAT THIS DOES: Styles for labels, text areas, buttons, and the chart placeholder. */
+    label {
+      display: block;
+      font-weight: 600;
+      margin-bottom: 6px;
+      margin-top: 16px;
+      font-size: 0.95rem;
+    }
+
+    textarea {
+      width: 100%;
+      border: 1px solid #d0d5dd;
+      border-radius: 8px;
+      padding: 12px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 0.9rem;
+      line-height: 1.5;
+      resize: vertical;
+      background: #fafbfc;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      border: 1px solid #d0d5dd;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      background: #fafbfc;
+    }
+
+    button {
+      margin-top: 12px;
+      padding: 10px 24px;
+      border: none;
+      border-radius: 8px;
+      background: #4a6cf7;
+      color: #fff;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover {
+      background: #3b5de7;
+    }
+
+    .radio-group {
+      display: flex;
+      gap: 20px;
+      margin-top: 8px;
+      align-items: center;
+    }
+
+    .radio-group label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+      margin: 0;
+    }
+
+    .chart-area {
+      width: 100%;
+      height: 520px;
+      border: 2px dashed #d0d5dd;
+      border-radius: 10px;
+      margin-top: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #98a2b3;
+      font-size: 1rem;
+      background: #fafbfc;
+    }
+
+    /* WHAT THIS DOES: Styles the vocabulary output — a summary line and a scrollable table. */
+    .vocab-output {
+      margin-top: 16px;
+    }
+
+    .vocab-summary {
+      font-weight: 600;
+      margin-bottom: 8px;
+      color: #2c3e50;
+    }
+
+    .vocab-table-wrap {
+      max-height: 260px;
+      overflow-y: auto;
+      border: 1px solid #d0d5dd;
+      border-radius: 8px;
+    }
+
+    .vocab-table-wrap table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+
+    .vocab-table-wrap th {
+      position: sticky;
+      top: 0;
+      background: #eef1f6;
+      text-align: left;
+      padding: 8px 12px;
+      border-bottom: 2px solid #d0d5dd;
+    }
+
+    .vocab-table-wrap td {
+      padding: 6px 12px;
+      border-bottom: 1px solid #eef1f6;
+      font-family: "Consolas", "Courier New", monospace;
+    }
+
+    .vocab-table-wrap tr:hover {
+      background: #f0f4ff;
+    }
+
+    /* WHAT THIS DOES: Styles for the coloured token "chips" that appear after tokenizing. */
+    .token-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .chip {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 0.85rem;
+      min-width: 44px;
+      text-align: center;
+      border: 1px solid rgba(0,0,0,0.1);
+    }
+
+    .chip .chip-word {
+      font-weight: 700;
+    }
+
+    .chip .chip-id {
+      font-size: 0.75rem;
+      opacity: 0.7;
+      margin-top: 2px;
+    }
+
+    .chip.unknown {
+      border: 2px dashed #e74c3c;
+    }
+
+    .tokenize-note {
+      margin-top: 10px;
+      font-size: 0.88rem;
+      color: #e74c3c;
+      font-style: italic;
+    }
+
+    .tokenize-stats {
+      margin-top: 10px;
+      font-size: 0.9rem;
+      color: #2c3e50;
+      line-height: 1.6;
+    }
+
+    .tokenize-stats strong {
+      font-weight: 700;
+    }
+
+    /* WHAT THIS DOES: Styles the "Closest pairs" table shown under the chart. */
+    .pairs-section {
+      margin-top: 20px;
+    }
+
+    .pairs-section h3 {
+      font-size: 1.05rem;
+      margin-bottom: 8px;
+      color: #2c3e50;
+    }
+
+    .pairs-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.88rem;
+    }
+
+    .pairs-table th {
+      background: #eef1f6;
+      text-align: left;
+      padding: 8px 12px;
+      border-bottom: 2px solid #d0d5dd;
+    }
+
+    .pairs-table td {
+      padding: 7px 12px;
+      border-bottom: 1px solid #eef1f6;
+    }
+
+    .pairs-table tr:hover {
+      background: #f0f4ff;
+    }
+
+    .pairs-table .score {
+      font-family: "Consolas", "Courier New", monospace;
+      font-weight: 700;
+      color: #4a6cf7;
+    }
+
+    /* WHAT THIS DOES: Styles the progress bar shown while the AI model downloads. */
+    .progress-wrap {
+      margin-top: 14px;
+    }
+
+    .progress-wrap p {
+      font-size: 0.9rem;
+      margin-bottom: 6px;
+      color: #2c3e50;
+    }
+
+    .progress-bar-track {
+      width: 100%;
+      height: 14px;
+      background: #e9ecf0;
+      border-radius: 7px;
+      overflow: hidden;
+    }
+
+    .progress-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #4a6cf7, #38bdf8);
+      border-radius: 7px;
+      transition: width 0.3s;
+    }
+
+    .fallback-note {
+      margin-top: 10px;
+      padding: 10px 14px;
+      background: #fff8e1;
+      border-left: 4px solid #f59e0b;
+      border-radius: 4px;
+      font-size: 0.9rem;
+      color: #92400e;
+    }
+
+    /* WHAT THIS DOES: Styles the "Words kept" slider shown after building vocabulary. */
+    .slider-wrap {
+      margin-top: 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .slider-wrap label {
+      margin: 0;
+      white-space: nowrap;
+      font-size: 0.93rem;
+    }
+
+    .slider-wrap input[type="range"] {
+      flex: 1;
+      accent-color: #4a6cf7;
+      cursor: pointer;
+    }
+
+    /* WHAT THIS DOES: Styles for the "Try your own" section under the chart. */
+    .try-own-section {
+      margin-top: 24px;
+      padding-top: 20px;
+      border-top: 1px solid #e9ecf0;
+    }
+
+    .try-own-section h3 {
+      font-size: 1.05rem;
+      margin-bottom: 10px;
+      color: #2c3e50;
+    }
+
+    .vector-preview {
+      margin-top: 10px;
+      padding: 10px 14px;
+      background: #f0f4ff;
+      border-radius: 8px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 0.85rem;
+      color: #2c3e50;
+      line-height: 1.6;
+      overflow-x: auto;
+    }
+
+    .closest-list {
+      margin-top: 12px;
+    }
+
+    .closest-list h4 {
+      font-size: 0.95rem;
+      margin-bottom: 6px;
+      color: #2c3e50;
+    }
+
+    .closest-list ol {
+      padding-left: 20px;
+      font-size: 0.9rem;
+      line-height: 1.8;
+    }
+
+    .closest-list .score {
+      font-family: "Consolas", "Courier New", monospace;
+      font-weight: 700;
+      color: #e67e22;
+    }
+
+    /* WHAT THIS DOES: Styles for Part 3 (Self-Attention) interactive word buttons and bars. */
+    .attn-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 16px;
+      margin-top: 12px;
+    }
+
+    .attn-controls label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      font-weight: 500;
+      cursor: pointer;
+    }
+
+    .attn-words {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .attn-word {
+      padding: 8px 14px;
+      border-radius: 8px;
+      border: 2px solid #d0d5dd;
+      background: #f8fafc;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: transform 0.15s, border-color 0.15s;
+    }
+
+    .attn-word:hover {
+      transform: translateY(-2px);
+    }
+
+    .attn-word.selected {
+      border-color: #e67e22;
+      box-shadow: 0 0 0 3px rgba(230, 126, 34, 0.25);
+    }
+
+    .attn-word.masked {
+      opacity: 0.4;
+      background: #e9ecf0;
+      text-decoration: line-through;
+    }
+
+    .attn-bars {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .prob-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.88rem;
+    }
+
+    .prob-label {
+      width: 110px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-weight: 600;
+      text-align: right;
+      flex-shrink: 0;
+    }
+
+    .prob-track {
+      flex: 1;
+      height: 18px;
+      background: #eef1f6;
+      border-radius: 6px;
+      overflow: hidden;
+    }
+
+    .prob-fill {
+      height: 100%;
+      background: #4a6cf7;
+      border-radius: 6px;
+      transition: width 0.25s;
+    }
+
+    .prob-pct {
+      width: 56px;
+      font-family: "Consolas", "Courier New", monospace;
+      font-size: 0.84rem;
+      color: #2c3e50;
+    }
+
+    /* WHAT THIS DOES: Styles for Part 4 (Next-Token Prediction) select box and sampled token badge. */
+    select {
+      width: 100%;
+      border: 1px solid #d0d5dd;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-size: 0.95rem;
+      background: #fafbfc;
+    }
+
+    .sampled-result {
+      margin-top: 14px;
+      padding: 12px 16px;
+      background: #ecfdf5;
+      border-left: 4px solid #10b981;
+      border-radius: 6px;
+      font-size: 0.95rem;
+      color: #065f46;
+    }
+
+    .helper-note {
+      margin-top: 8px;
+      font-size: 0.88rem;
+      color: #667085;
+    }
+  </style>
+</head>
+
+<body>
+  <div id="app">
+    <h1>🔍 LLM Pipeline Explorer</h1>
+
+    <!-- ============================================================
+         PART 1 — TOKENIZER
+         ============================================================ -->
+    <div class="card">
+      <h2>Part 1 — Tokenizer</h2>
+
+      <!-- WHAT THIS DOES: A text box pre-filled with 6 simple training sentences. -->
+      <label for="training-sentences">Training sentences</label>
+      <textarea id="training-sentences" rows="7">the cat sat on the mat
+a dog ran in the park
+she loves to read books
+the sun is very bright
+he ate a red apple
+birds fly over the lake</textarea>
+
+      <!-- WHAT THIS DOES: Button that builds a vocabulary from the sentences above. -->
+      <button id="btn-build-vocab">Build vocabulary</button>
+
+      <!-- WHAT THIS DOES: This empty div is where the vocabulary table will appear after clicking "Build vocabulary". -->
+      <div id="vocab-output"></div>
+
+      <!-- WHAT THIS DOES: This div holds the "Words kept" slider, shown after building vocabulary. -->
+      <div id="vocab-slider-wrap"></div>
+
+      <!-- WHAT THIS DOES: A text field with a sentence containing a word NOT in the training data. -->
+      <label for="encode-input">Encode a sentence</label>
+      <input type="text" id="encode-input" value="the cat chased a dog">
+
+      <!-- WHAT THIS DOES: Button that tokenizes the sentence above into coloured chips. -->
+      <button id="btn-tokenize">Tokenize</button>
+
+      <!-- WHAT THIS DOES: This empty div is where the token chips and stats will appear. -->
+      <div id="tokenize-output"></div>
+    </div>
+
+    <!-- ============================================================
+         PART 2 — EMBEDDINGS IN 3D
+         ============================================================ -->
+    <div class="card">
+      <h2>Part 2 — Embeddings in 3D</h2>
+
+      <!-- WHAT THIS DOES: A text box with 8 example sentences (one per line) for embedding. -->
+      <label for="embed-sentences">Sentences (one per line)</label>
+      <textarea id="embed-sentences" rows="9">The cat sat on the mat.
+A kitten rested on the rug.
+The bat sat on the mat.
+I love programming in Python.
+Coding in Python is my passion.
+Pythons are large snakes.
+The stock market crashed today.
+Share prices fell sharply.</textarea>
+
+      <!-- WHAT THIS DOES: Two radio buttons to pick between spelling-based or meaning-based embeddings. -->
+      <label>Embedding method</label>
+      <div class="radio-group">
+        <label>
+          <input type="radio" name="embed-method" value="spelling" checked>
+          Spelling-based
+        </label>
+        <label>
+          <input type="radio" name="embed-method" value="meaning">
+          Meaning-based
+        </label>
+      </div>
+
+      <!-- WHAT THIS DOES: Button that computes embeddings and draws the 3D chart. -->
+      <button id="btn-embed">Embed and plot</button>
+
+      <!-- WHAT THIS DOES: Shows a progress bar while the AI model is downloading. -->
+      <div id="embed-progress"></div>
+
+      <!-- WHAT THIS DOES: Empty placeholder box where the 3D scatter plot will appear. -->
+      <div class="chart-area" id="chart-area">
+        3D chart will appear here
+      </div>
+
+      <!-- WHAT THIS DOES: Shows the 5 closest sentence pairs after the chart is drawn. -->
+      <div id="pairs-output"></div>
+
+      <!-- WHAT THIS DOES: "Try your own" section — type a sentence, embed it, and add it to the chart. -->
+      <div class="try-own-section" id="try-own-section">
+        <h3>Try your own word or sentence</h3>
+        <input type="text" id="try-own-input" value="A dog slept on the carpet." placeholder="Type a sentence…">
+        <button id="btn-try-own">Tokenize, embed &amp; add to plot</button>
+        <div id="try-own-output"></div>
+      </div>
+    </div>
+
+    <!-- ============================================================
+         PART 3 — SELF-ATTENTION
+         ============================================================ -->
+    <div class="card">
+      <h2>Part 3 — Self-Attention</h2>
+
+      <!-- WHAT THIS DOES: A sentence input to explore how each word pays attention to the other words. -->
+      <label for="attn-sentence">Sentence</label>
+      <input type="text" id="attn-sentence" value="The animal did not cross the street because it was tired">
+
+      <div class="attn-controls">
+        <!-- WHAT THIS DOES: Button that calculates attention scores between every pair of words. -->
+        <button id="btn-attention" style="margin-top:0;">Compute attention</button>
+
+        <!-- WHAT THIS DOES: Checkbox to toggle causal masking (like GPT, only looking at earlier words). -->
+        <label>
+          <input type="checkbox" id="attn-causal">
+          Causal mask (only look at earlier words)
+        </label>
+      </div>
+
+      <!-- WHAT THIS DOES: Interactive word chips and attention weight bars appear here. -->
+      <div id="attn-output"></div>
+    </div>
+
+    <!-- ============================================================
+         PART 4 — NEXT-TOKEN PREDICTION
+         ============================================================ -->
+    <div class="card">
+      <h2>Part 4 — Next-Token Prediction (Softmax &amp; Temperature)</h2>
+
+      <!-- WHAT THIS DOES: Dropdown to pick a starter prompt with realistic candidate next-word scores. -->
+      <label for="pred-prompt">Choose a prompt</label>
+      <select id="pred-prompt">
+        <option value="cat">The cat sat on the ___</option>
+        <option value="python">I love programming in ___</option>
+        <option value="market">The stock market ___</option>
+      </select>
+
+      <!-- WHAT THIS DOES: Slider to adjust Temperature (low = safe/predictable, high = creative/random). -->
+      <div class="slider-wrap">
+        <label for="temp-slider">Temperature: <strong id="temp-value">0.8</strong></label>
+        <input type="range" id="temp-slider" min="0.1" max="2.0" step="0.1" value="0.8">
+      </div>
+      <p class="helper-note">Low temperature (0.1) sharpens the top choice; high temperature (2.0) flattens the odds.</p>
+
+      <!-- WHAT THIS DOES: Displays the live softmax probability bars for each candidate next word. -->
+      <div id="pred-bars" class="attn-bars"></div>
+
+      <!-- WHAT THIS DOES: Button that picks a random next word weighted by the current probabilities. -->
+      <button id="btn-sample">Sample next word</button>
+      <div id="pred-sampled"></div>
+    </div>
+  </div>
+  <script>
+    // ================================================================
+    // GLOBAL STATE
+    // ================================================================
+    // WHAT THIS DOES: We store the vocabulary here so other buttons
+    // (like "Tokenize") can use it later.
+    let vocabulary = null;   // will be a Map: word → { id, count }
+
+    // WHAT THIS DOES: We keep the full sorted word list so the slider
+    // can trim or restore it without re-parsing the training text.
+    // Each entry is [word, count], sorted most-frequent-first.
+    let fullSortedVocab = [];
+
+    // WHAT THIS DOES: Tracks whether the user has already tokenized
+    // a sentence, so the slider can re-tokenize live as it moves.
+    let hasTokenized = false;
+
+    // WHAT THIS DOES: Stores the last embed run's data so the
+    // "Try your own" button can add a dot without re-embedding everything.
+    let lastEmbedState = null;  // { sentences, vectors, method, titleText }
+
+    // ================================================================
+    // HELPER — TOKENIZE RAW TEXT
+    // ================================================================
+    // WHAT THIS DOES: Takes raw text and turns it into a flat list of
+    // tokens by (1) lowercasing, (2) putting spaces around punctuation,
+    // and (3) splitting on whitespace.
+    function textToTokens(text) {
+      // Step 1: make everything lowercase
+      let lower = text.toLowerCase();
+
+      // Step 2: put a space before and after each punctuation mark
+      // so "mat." becomes "mat ." — the dot is its own token
+      lower = lower.replace(/([.,!?'])/g, " $1 ");
+
+      // Step 3: split on any run of whitespace and drop empty strings
+      let tokens = lower.split(/\s+/).filter(function (t) {
+        return t.length > 0;
+      });
+
+      return tokens;
+    }
+
+    // ================================================================
+    // BUILD VOCABULARY
+    // ================================================================
+    // WHAT THIS DOES: When you click "Build vocabulary" this function:
+    //   1. Reads the training sentences from the text box.
+    //   2. Tokenizes them (lowercase, split punctuation, split words).
+    //   3. Counts how often each token appears.
+    //   4. Sorts tokens by count (most frequent first).
+    //   5. Assigns IDs: 0 = [UNK], then 1, 2, 3… for each token.
+    //   6. Shows a scrollable table with ID, token, and count.
+    //   7. Shows a slider to control how many words to keep.
+    document.getElementById("btn-build-vocab").addEventListener("click", function () {
+      // Grab the training text
+      let rawText = document.getElementById("training-sentences").value;
+
+      // Tokenize it
+      let tokens = textToTokens(rawText);
+
+      // Count each token's frequency
+      let counts = {};
+      for (let i = 0; i < tokens.length; i++) {
+        let word = tokens[i];
+        if (counts[word] === undefined) {
+          counts[word] = 0;
+        }
+        counts[word] = counts[word] + 1;
+      }
+
+      // Turn the counts object into an array of [word, count] pairs
+      // and sort by count descending, then alphabetically for ties
+      fullSortedVocab = Object.entries(counts).sort(function (a, b) {
+        if (b[1] !== a[1]) return b[1] - a[1];   // higher count first
+        return a[0].localeCompare(b[0]);           // alphabetical tie-break
+      });
+
+      // Apply with all words kept, then show the slider
+      let total = fullSortedVocab.length;
+      applyVocabSlice(total);
+
+      // Show the slider
+      let sliderHtml = '<div class="slider-wrap">';
+      sliderHtml += '<label for="vocab-slider">Words kept: ';
+      sliderHtml += '<strong id="slider-value">' + total + '</strong> of ' + total;
+      sliderHtml += '</label>';
+      sliderHtml += '<input type="range" id="vocab-slider" min="1" max="' + total + '" value="' + total + '">';
+      sliderHtml += '</div>';
+      document.getElementById("vocab-slider-wrap").innerHTML = sliderHtml;
+
+      // Listen for slider changes (fires as you drag)
+      document.getElementById("vocab-slider").addEventListener("input", function () {
+        let n = parseInt(this.value);
+        document.getElementById("slider-value").textContent = n;
+        applyVocabSlice(n);
+
+        // If the user already tokenized a sentence, re-tokenize live
+        if (hasTokenized) {
+          runTokenize();
+        }
+      });
+    });
+
+    // ================================================================
+    // APPLY VOCAB SLICE
+    // ================================================================
+    // WHAT THIS DOES: Builds a vocabulary from only the top N words
+    // in fullSortedVocab, renders the table, and updates the global
+    // `vocabulary` map so tokenizing uses the trimmed set.
+    function applyVocabSlice(n) {
+      // Build the vocabulary map with only the top N words
+      vocabulary = new Map();
+      vocabulary.set("[UNK]", { id: 0, count: 0 });
+
+      let kept = fullSortedVocab.slice(0, n);
+      for (let i = 0; i < kept.length; i++) {
+        vocabulary.set(kept[i][0], { id: i + 1, count: kept[i][1] });
+      }
+
+      // Build the HTML table
+      let totalSize = vocabulary.size;   // includes [UNK]
+
+      let html = "";
+      html += '<div class="vocab-output">';
+      html += '  <p class="vocab-summary">Vocabulary size: ' + totalSize + ' tokens (including [UNK])</p>';
+      html += '  <div class="vocab-table-wrap">';
+      html += "    <table>";
+      html += "      <thead><tr><th>ID</th><th>Token</th><th>Count</th></tr></thead>";
+      html += "      <tbody>";
+
+      vocabulary.forEach(function (entry, word) {
+        html += "<tr>";
+        html += "<td>" + entry.id + "</td>";
+        html += "<td>" + word + "</td>";
+        html += "<td>" + entry.count + "</td>";
+        html += "</tr>";
+      });
+
+      html += "      </tbody>";
+      html += "    </table>";
+      html += "  </div>";
+      html += "</div>";
+
+      document.getElementById("vocab-output").innerHTML = html;
+    }
+
+    // ================================================================
+    // HELPER — TURN AN ID INTO A PASTEL COLOUR
+    // ================================================================
+    // WHAT THIS DOES: Takes a token ID number and returns a soft
+    // background colour. The same ID always gives the same colour,
+    // so identical words always look the same.
+    function idToColour(id) {
+      // We use the "golden angle" trick to spread hues evenly.
+      // Multiplying by 137.508° means every new ID lands far from
+      // the previous one on the colour wheel.
+      let hue = (id * 137.508) % 360;
+      return "hsl(" + hue + ", 60%, 85%)";
+    }
+
+    // ================================================================
+    // TOKENIZE — reusable function
+    // ================================================================
+    // WHAT THIS DOES: Tokenizes a sentence using the current vocabulary
+    // and renders coloured chips into a target element.
+    // If called with no arguments, uses the Part 1 input box and output div.
+    // Can also be called with a custom sentence and output element ID
+    // so the "Try your own" button can reuse it.
+    function runTokenize(customSentence, customOutputId) {
+      if (!vocabulary) return "";
+
+      let sentence = (customSentence !== undefined) ? customSentence : document.getElementById("encode-input").value;
+      let outputId = customOutputId || "tokenize-output";
+      let words = textToTokens(sentence);
+
+      let chips = [];
+      let hasUnknown = false;
+
+      for (let i = 0; i < words.length; i++) {
+        let word = words[i];
+
+        if (vocabulary.has(word)) {
+          let entry = vocabulary.get(word);
+          chips.push({ display: word, id: entry.id, isUnknown: false });
+        } else {
+          hasUnknown = true;
+          let letters = word.split("");
+          for (let j = 0; j < letters.length; j++) {
+            let piece = (j === 0) ? letters[j] : "##" + letters[j];
+            chips.push({ display: piece, id: 0, isUnknown: true });
+          }
+        }
+      }
+
+      let html = '<div class="token-chips">';
+      for (let i = 0; i < chips.length; i++) {
+        let c = chips[i];
+        let bg = idToColour(c.id);
+        let extraClass = c.isUnknown ? " unknown" : "";
+        html += '<div class="chip' + extraClass + '" style="background:' + bg + '">';
+        html += '  <span class="chip-word">' + c.display + '</span>';
+        html += '  <span class="chip-id">' + c.id + '</span>';
+        html += '</div>';
+      }
+      html += '</div>';
+
+      if (hasUnknown) {
+        html += '<p class="tokenize-note">⚠ Unknown words are broken into smaller pieces (sub-word tokens).</p>';
+      }
+
+      let charCount = sentence.replace(/\s+/g, "").length;
+      let tokenCount = chips.length;
+      let ratio = (charCount / tokenCount).toFixed(2);
+
+      html += '<div class="tokenize-stats">';
+      html += '<strong>Characters:</strong> ' + charCount;
+      html += ' &nbsp;│&nbsp; <strong>Tokens:</strong> ' + tokenCount;
+      html += ' &nbsp;│&nbsp; <strong>Chars / token:</strong> ' + ratio;
+      html += '</div>';
+
+      document.getElementById(outputId).innerHTML = html;
+      return html;
+    }
+
+    // ================================================================
+    // TOKENIZE BUTTON
+    // ================================================================
+    // WHAT THIS DOES: When you click "Tokenize", checks vocabulary
+    // exists, then calls the shared runTokenize() function and marks
+    // that tokenization has happened (so the slider can re-trigger it).
+    document.getElementById("btn-tokenize").addEventListener("click", function () {
+      if (!vocabulary) {
+        alert('Click "Build vocabulary" first!');
+        return;
+      }
+      hasTokenized = true;
+      runTokenize();
+    });
+
+    // ================================================================
+    // SPELLING-BASED EMBEDDING
+    // ================================================================
+    // WHAT THIS DOES: Turns a sentence into a list of 64 numbers
+    // based purely on the letters it contains (ignoring meaning).
+    //
+    // How it works:
+    //   1. Lowercase the sentence and keep only letters.
+    //   2. Slide a window of 3 letters across the text ("tri-grams").
+    //      For "the cat" → "the", "hec", "eca", "cat"
+    //   3. Hash each tri-gram into one of 64 buckets and add 1.
+    //   4. Normalise: scale the vector so its total length equals 1.
+    //
+    // Sentences with similar spelling land in similar buckets,
+    // so they end up close together in the chart.
+    function spellingEmbed(sentence) {
+      // Keep only lowercase letters (strip spaces, punctuation, numbers)
+      let letters = sentence.toLowerCase().replace(/[^a-z]/g, "");
+
+      // Start with 64 zeros — one counter per bucket
+      let vec = new Array(64).fill(0);
+
+      // Slide a window of 3 letters across the text
+      for (let i = 0; i <= letters.length - 3; i++) {
+        let a = letters.charCodeAt(i);
+        let b = letters.charCodeAt(i + 1);
+        let c = letters.charCodeAt(i + 2);
+
+        // Hash the three character codes into a bucket 0–63
+        let bucket = ((a * 31 * 31) + (b * 31) + c) % 64;
+        vec[bucket] += 1;
+      }
+
+      // Normalise: divide every number by the vector's length
+      // so the total length becomes 1 (unit vector)
+      let len = Math.sqrt(vec.reduce(function (sum, x) { return sum + x * x; }, 0));
+      if (len > 0) {
+        for (let i = 0; i < vec.length; i++) {
+          vec[i] = vec[i] / len;
+        }
+      }
+
+      return vec;
+    }
+
+    // ================================================================
+    // REDUCE DIMENSIONS: 64 → 3  (simple PCA)
+    // ================================================================
+    // WHAT THIS DOES: We have 64 numbers per sentence, but we can only
+    // draw in 3D. PCA (Principal Component Analysis) finds the 3
+    // directions where the data varies the most, and projects onto them.
+    //
+    // Because we have few sentences (N) but many dimensions (D = 64),
+    // we use a shortcut: work with the small N×N "gram matrix" instead
+    // of the huge 64×64 covariance matrix. The eigenvectors of the
+    // gram matrix directly give us the 3D coordinates.
+    function reduceTo3D(vectors) {
+      let N = vectors.length;
+      let D = vectors[0].length;
+
+      // Step 1: Find the average value in each of the 64 dimensions
+      let means = new Array(D).fill(0);
+      for (let i = 0; i < N; i++) {
+        for (let j = 0; j < D; j++) {
+          means[j] += vectors[i][j] / N;
+        }
+      }
+
+      // Step 2: Centre the data — subtract the mean from every value
+      // This makes the "middle" of the data sit at the origin (0,0,…,0)
+      let centered = [];
+      for (let i = 0; i < N; i++) {
+        centered[i] = [];
+        for (let j = 0; j < D; j++) {
+          centered[i][j] = vectors[i][j] - means[j];
+        }
+      }
+
+      // Step 3: Build the N×N gram matrix
+      // G[i][j] = dot product of sentence i and sentence j
+      let G = [];
+      for (let i = 0; i < N; i++) {
+        G[i] = [];
+        for (let j = 0; j < N; j++) {
+          let dot = 0;
+          for (let k = 0; k < D; k++) {
+            dot += centered[i][k] * centered[j][k];
+          }
+          G[i][j] = dot;
+        }
+      }
+
+      // Step 4: Find the top 3 eigenvectors using "power iteration"
+      // Power iteration works by repeatedly multiplying a vector by
+      // the matrix — the result gradually aligns with the strongest
+      // direction. After finding one, we subtract ("deflate") it
+      // and repeat to find the next.
+      let eigenvectors = [];
+
+      for (let dim = 0; dim < 3; dim++) {
+        // Start with a different seed vector for each direction
+        let v = [];
+        for (let i = 0; i < N; i++) {
+          v[i] = Math.sin((i + 1) * (dim + 1) * 7.3);
+        }
+
+        // Normalise the seed vector to length 1
+        let norm = Math.sqrt(v.reduce(function (s, x) { return s + x * x; }, 0));
+        for (let i = 0; i < N; i++) v[i] = v[i] / norm;
+
+        // Iterate 100 times — plenty for convergence
+        for (let iter = 0; iter < 100; iter++) {
+          // Multiply v by G
+          let newV = new Array(N).fill(0);
+          for (let i = 0; i < N; i++) {
+            for (let j = 0; j < N; j++) {
+              newV[i] += G[i][j] * v[j];
+            }
+          }
+
+          // Deflation: remove components along all previously-found directions
+          for (let p = 0; p < eigenvectors.length; p++) {
+            let dot = 0;
+            for (let i = 0; i < N; i++) dot += newV[i] * eigenvectors[p][i];
+            for (let i = 0; i < N; i++) newV[i] -= dot * eigenvectors[p][i];
+          }
+
+          // Normalise again
+          norm = Math.sqrt(newV.reduce(function (s, x) { return s + x * x; }, 0));
+          if (norm < 1e-10) break;
+          for (let i = 0; i < N; i++) v[i] = newV[i] / norm;
+        }
+
+        eigenvectors.push(v);
+      }
+
+      // The components of each eigenvector ARE the 3D coordinates
+      let result = [];
+      for (let i = 0; i < N; i++) {
+        result.push([
+          eigenvectors[0] ? eigenvectors[0][i] : 0,
+          eigenvectors[1] ? eigenvectors[1][i] : 0,
+          eigenvectors[2] ? eigenvectors[2][i] : 0
+        ]);
+      }
+
+      return result;
+    }
+
+    // ================================================================
+    // COSINE SIMILARITY
+    // ================================================================
+    // WHAT THIS DOES: Measures how similar two lists of numbers are.
+    // Result is between -1 (opposite) and 1 (identical direction).
+    // It works by computing:  (A · B) / (|A| × |B|)
+    //   "dot product divided by the product of their lengths"
+    function cosineSimilarity(a, b) {
+      let dot = 0;
+      let lenA = 0;
+      let lenB = 0;
+      for (let i = 0; i < a.length; i++) {
+        dot  += a[i] * b[i];
+        lenA += a[i] * a[i];
+        lenB += b[i] * b[i];
+      }
+      lenA = Math.sqrt(lenA);
+      lenB = Math.sqrt(lenB);
+      if (lenA === 0 || lenB === 0) return 0;
+      return dot / (lenA * lenB);
+    }
+
+    // ================================================================
+    // FIND CLOSEST PAIRS
+    // ================================================================
+    // WHAT THIS DOES: Compares every sentence to every other sentence
+    // using cosine similarity on their full vectors (before PCA).
+    // Returns the top-K most similar pairs, sorted highest first.
+    function findClosestPairs(vectors, sentences, topK) {
+      let pairs = [];
+
+      // Compare every unique pair (i, j) where i < j
+      for (let i = 0; i < sentences.length; i++) {
+        for (let j = i + 1; j < sentences.length; j++) {
+          let score = cosineSimilarity(vectors[i], vectors[j]);
+          pairs.push({
+            sentA: sentences[i],
+            sentB: sentences[j],
+            score: score
+          });
+        }
+      }
+
+      // Sort by score descending (most similar first)
+      pairs.sort(function (a, b) { return b.score - a.score; });
+
+      // Return only the top K
+      return pairs.slice(0, topK);
+    }
+
+    // ================================================================
+    // RENDER CLOSEST-PAIRS TABLE
+    // ================================================================
+    // WHAT THIS DOES: Builds an HTML table showing the most similar
+    // sentence pairs and their cosine similarity scores (3 decimals).
+    function renderPairsTable(pairs) {
+      let html = '<div class="pairs-section">';
+      html += "<h3>Closest pairs (cosine similarity)</h3>";
+      html += '<table class="pairs-table">';
+      html += "<thead><tr><th>#</th><th>Sentence A</th><th>Sentence B</th><th>Score</th></tr></thead>";
+      html += "<tbody>";
+
+      for (let i = 0; i < pairs.length; i++) {
+        let p = pairs[i];
+        html += "<tr>";
+        html += "<td>" + (i + 1) + "</td>";
+        html += "<td>" + p.sentA + "</td>";
+        html += "<td>" + p.sentB + "</td>";
+        html += '<td class="score">' + p.score.toFixed(3) + "</td>";
+        html += "</tr>";
+      }
+
+      html += "</tbody></table></div>";
+      return html;
+    }
+
+    // ================================================================
+    // MEANING-BASED EMBEDDING  (transformers.js)
+    // ================================================================
+    // WHAT THIS DOES: Uses a real AI model (all-MiniLM-L6-v2) that
+    // understands word meaning, not just spelling. The model runs
+    // entirely in your browser — no server needed.
+    //
+    // It loads the model from the jsDelivr CDN the first time
+    // (~30 MB download). A progress bar shows the download status.
+    //
+    // If the page is opened from a file:// URL the import will fail,
+    // so we catch the error and fall back to spelling-based mode.
+
+    let meaningPipeline = null; // cache so we only load the model once
+
+    async function meaningEmbed(sentences, onProgress) {
+      // Dynamically import transformers.js from jsDelivr
+      let transformersModule = await import(
+        "https://cdn.jsdelivr.net/npm/@xenova/transformers@2.17.2"
+      );
+      let pipelineFn = transformersModule.pipeline;
+
+      // Load (or reuse) the feature-extraction pipeline
+      if (!meaningPipeline) {
+        meaningPipeline = await pipelineFn(
+          "feature-extraction",
+          "Xenova/all-MiniLM-L6-v2",
+          { progress_callback: onProgress }
+        );
+      }
+
+      // Embed each sentence one by one
+      let vectors = [];
+      for (let i = 0; i < sentences.length; i++) {
+        let output = await meaningPipeline(sentences[i], {
+          pooling: "mean",
+          normalize: true
+        });
+        // output.data is a Float32Array with 384 numbers
+        vectors.push(Array.from(output.data));
+      }
+
+      return vectors;
+    }
+
+    // ================================================================
+    // PLOT CHART + PAIRS TABLE  (shared by both modes)
+    // ================================================================
+    // WHAT THIS DOES: Given vectors and 3D coordinates, draws the
+    // Plotly chart and the closest-pairs table underneath.
+    // Optional: userDot = { label, coord } draws a bigger orange dot.
+    function plotChartAndPairs(sentences, vectors, coords, titleText, userDot) {
+      let chartDiv = document.getElementById("chart-area");
+
+      // Short labels (first 5 words)
+      let shortLabels = [];
+      for (let i = 0; i < sentences.length; i++) {
+        let words = sentences[i].split(/\s+/);
+        if (words.length <= 5) {
+          shortLabels.push(sentences[i]);
+        } else {
+          shortLabels.push(words.slice(0, 5).join(" ") + "…");
+        }
+      }
+
+      // One colour per dot
+      let colours = [];
+      for (let i = 0; i < sentences.length; i++) {
+        let hue = (i * 137.508) % 360;
+        colours.push("hsl(" + hue + ", 65%, 55%)");
+      }
+
+      let traces = [];
+
+      // If we have a user dot, the original sentences are all but the last
+      // The user dot is the last entry
+      let mainCount = userDot ? sentences.length - 1 : sentences.length;
+
+      // Trace 1: original sentences
+      traces.push({
+        x: coords.slice(0, mainCount).map(function (c) { return c[0]; }),
+        y: coords.slice(0, mainCount).map(function (c) { return c[1]; }),
+        z: coords.slice(0, mainCount).map(function (c) { return c[2]; }),
+        mode: "markers+text",
+        type: "scatter3d",
+        name: "Sentences",
+        text: shortLabels.slice(0, mainCount),
+        hovertext: sentences.slice(0, mainCount),
+        hoverinfo: "text",
+        textposition: "top center",
+        textfont: { size: 9, color: "#333" },
+        marker: {
+          size: 8,
+          color: colours.slice(0, mainCount),
+          opacity: 0.9,
+          line: { width: 1, color: "#fff" }
+        }
+      });
+
+      // Trace 2: user's dot (bigger, orange)
+      if (userDot) {
+        let lastCoord = coords[coords.length - 1];
+        traces.push({
+          x: [lastCoord[0]],
+          y: [lastCoord[1]],
+          z: [lastCoord[2]],
+          mode: "markers+text",
+          type: "scatter3d",
+          name: "Your sentence",
+          text: [userDot.label],
+          hovertext: [sentences[sentences.length - 1]],
+          hoverinfo: "text",
+          textposition: "top center",
+          textfont: { size: 11, color: "#e67e22", family: "Arial Black" },
+          marker: {
+            size: 14,
+            color: "#e67e22",
+            opacity: 1,
+            symbol: "diamond",
+            line: { width: 2, color: "#fff" }
+          }
+        });
+      }
+
+      let layout = {
+        title: { text: titleText, font: { size: 15 } },
+        margin: { l: 0, r: 0, t: 40, b: 0 },
+        scene: {
+          xaxis: { title: "PC 1" },
+          yaxis: { title: "PC 2" },
+          zaxis: { title: "PC 3" }
+        },
+        paper_bgcolor: "#fafbfc",
+        plot_bgcolor: "#fafbfc",
+        showlegend: !!userDot
+      };
+
+      // Clear placeholder styling and render
+      chartDiv.style.border = "none";
+      chartDiv.style.display = "block";
+      chartDiv.innerHTML = "";
+      Plotly.newPlot(chartDiv, traces, layout, { responsive: true });
+
+      // Build and show the closest-pairs table (use only original sentences)
+      let pairsSentences = userDot ? sentences.slice(0, mainCount) : sentences;
+      let pairsVectors   = userDot ? vectors.slice(0, mainCount) : vectors;
+      let pairs = findClosestPairs(pairsVectors, pairsSentences, 5);
+      document.getElementById("pairs-output").innerHTML = renderPairsTable(pairs);
+    }
+
+    // ================================================================
+    // EMBED AND PLOT BUTTON
+    // ================================================================
+    // WHAT THIS DOES: When you click "Embed and plot" this function:
+    //   1. Reads sentences from the text box (needs at least 4).
+    //   2. If "Spelling-based": hashes tri-grams into 64 numbers.
+    //      If "Meaning-based": loads an AI model to get 384 numbers.
+    //   3. Reduces to 3D with PCA and draws the chart.
+    //   4. Shows the 5 most similar sentence pairs underneath.
+    //   5. If meaning-based fails (file:// URL), falls back to spelling.
+    document.getElementById("btn-embed").addEventListener("click", async function () {
+      // Check which radio button is selected
+      let method = document.querySelector('input[name="embed-method"]:checked').value;
+
+      // Read the sentences (one per line), skip blank lines
+      let rawText = document.getElementById("embed-sentences").value;
+      let sentences = rawText.split("\n")
+        .map(function (s) { return s.trim(); })
+        .filter(function (s) { return s.length > 0; });
+
+      // Need at least 4 sentences
+      let chartDiv = document.getElementById("chart-area");
+      let progressDiv = document.getElementById("embed-progress");
+      let pairsDiv = document.getElementById("pairs-output");
+
+      if (sentences.length < 4) {
+        chartDiv.style.display = "flex";
+        chartDiv.style.border = "2px dashed #d0d5dd";
+        chartDiv.innerHTML = '<p style="color:#e74c3c;font-weight:600;">' +
+          '⚠ Please enter at least 4 sentences to generate a 3D plot.</p>';
+        pairsDiv.innerHTML = "";
+        progressDiv.innerHTML = "";
+        return;
+      }
+
+      let vectors;
+      let titleText;
+      let fellBack = false;
+
+      if (method === "spelling") {
+        // --- SPELLING-BASED ---
+        progressDiv.innerHTML = "";
+        vectors = [];
+        for (let i = 0; i < sentences.length; i++) {
+          vectors.push(spellingEmbed(sentences[i]));
+        }
+        titleText = "Spelling-based Embeddings (3D PCA)";
+
+      } else {
+        // --- MEANING-BASED ---
+        // Show a progress bar while the model downloads
+        progressDiv.innerHTML =
+          '<div class="progress-wrap">' +
+          '  <p id="progress-label">Loading AI model… 0 %</p>' +
+          '  <div class="progress-bar-track">' +
+          '    <div class="progress-bar-fill" id="progress-fill" style="width:0%"></div>' +
+          '  </div>' +
+          '</div>';
+
+        try {
+          vectors = await meaningEmbed(sentences, function (event) {
+            // event has: status, file, progress (0-100), loaded, total
+            if (event.status === "progress" && event.progress !== undefined) {
+              let pct = Math.round(event.progress);
+              let label = document.getElementById("progress-label");
+              let fill  = document.getElementById("progress-fill");
+              if (label) label.textContent = "Loading AI model… " + pct + " %";
+              if (fill)  fill.style.width = pct + "%";
+            }
+            if (event.status === "done") {
+              let label = document.getElementById("progress-label");
+              if (label) label.textContent = "Model ready ✓";
+              let fill = document.getElementById("progress-fill");
+              if (fill) fill.style.width = "100%";
+            }
+          });
+          titleText = "Meaning-based Embeddings (3D PCA)";
+          progressDiv.innerHTML = "";
+        } catch (err) {
+          // Fall back to spelling-based
+          console.warn("Meaning-based embedding failed:", err);
+          fellBack = true;
+          progressDiv.innerHTML = "";
+          vectors = [];
+          for (let i = 0; i < sentences.length; i++) {
+            vectors.push(spellingEmbed(sentences[i]));
+          }
+          titleText = "Spelling-based Embeddings (3D PCA) — fallback";
+        }
+      }
+
+      // Reduce to 3D and draw
+      let coords = reduceTo3D(vectors);
+      plotChartAndPairs(sentences, vectors, coords, titleText);
+
+      // Save state so "Try your own" can reuse it
+      lastEmbedState = {
+        sentences: sentences.slice(),
+        vectors: vectors.slice(),
+        method: fellBack ? "spelling" : method,
+        titleText: titleText
+      };
+
+      // If we fell back, show a warning
+      if (fellBack) {
+        let note = '<div class="fallback-note">' +
+          '⚠ Meaning mode needs the page served over http — ' +
+          'using spelling-based instead.' +
+          '</div>';
+        // Insert above the chart
+        progressDiv.innerHTML = note;
+      }
+    });
+
+    // ================================================================
+    // TRY YOUR OWN — TOKENIZE, EMBED & ADD TO PLOT
+    // ================================================================
+    // WHAT THIS DOES: When you click "Tokenize, embed & add to plot":
+    //   1. Tokenizes your sentence using the Part 1 vocabulary (if built)
+    //      and shows chips — reuses runTokenize().
+    //   2. Embeds it with the same method as the last chart (spelling or
+    //      meaning) and shows the first 8 numbers of its vector.
+    //   3. Adds it to the existing sentences, re-runs PCA, and redraws
+    //      the chart with your sentence as a bigger orange diamond.
+    //   4. Lists the 3 closest existing sentences — reuses cosineSimilarity().
+    document.getElementById("btn-try-own").addEventListener("click", async function () {
+      // Need an existing chart first
+      if (!lastEmbedState) {
+        alert('Click "Embed and plot" first to create a chart!');
+        return;
+      }
+
+      let userSentence = document.getElementById("try-own-input").value.trim();
+      if (userSentence.length === 0) {
+        alert("Please type a sentence.");
+        return;
+      }
+
+      let outputDiv = document.getElementById("try-own-output");
+      let html = "";
+
+      // --- 1. Tokenize (reuse runTokenize) ---
+      if (vocabulary) {
+        // Render chips into a temporary container inside our output
+        html += '<div id="try-own-chips"></div>';
+        outputDiv.innerHTML = html;
+        runTokenize(userSentence, "try-own-chips");
+        // Re-read the rendered chips so we can append more below
+        html = outputDiv.innerHTML;
+      } else {
+        html += '<p style="font-size:0.88rem;color:#98a2b3;margin-top:8px;">' +
+                '(Build vocabulary in Part 1 to see token chips here)</p>';
+      }
+
+      // --- 2. Embed with the same method as the chart ---
+      let userVec;
+      let state = lastEmbedState;
+
+      if (state.method === "meaning") {
+        try {
+          let vecs = await meaningEmbed([userSentence], function () {});
+          userVec = vecs[0];
+        } catch (e) {
+          userVec = spellingEmbed(userSentence);
+        }
+      } else {
+        userVec = spellingEmbed(userSentence);
+      }
+
+      // Show first 8 numbers of the vector
+      let preview = userVec.slice(0, 8).map(function (n) {
+        return n.toFixed(4);
+      }).join(", ");
+      html += '<div class="vector-preview">';
+      html += "<strong>Embedding vector (first 8 of " + userVec.length + "):</strong><br>";
+      html += "[" + preview + ", …]";
+      html += "</div>";
+
+      // --- 3. Add to chart as a bigger orange dot ---
+      let allSentences = state.sentences.concat([userSentence]);
+      let allVectors   = state.vectors.concat([userVec]);
+      let allCoords    = reduceTo3D(allVectors);
+
+      // Short label for the user's dot
+      let userWords = userSentence.split(/\s+/);
+      let userLabel = userWords.length <= 5
+        ? userSentence
+        : userWords.slice(0, 5).join(" ") + "…";
+
+      plotChartAndPairs(allSentences, allVectors, allCoords,
+        state.titleText, { label: userLabel });
+
+      // --- 4. Find 3 closest existing sentences ---
+      let scored = [];
+      for (let i = 0; i < state.sentences.length; i++) {
+        scored.push({
+          sentence: state.sentences[i],
+          score: cosineSimilarity(userVec, state.vectors[i])
+        });
+      }
+      scored.sort(function (a, b) { return b.score - a.score; });
+      let top3 = scored.slice(0, 3);
+
+      html += '<div class="closest-list">';
+      html += "<h4>🔶 3 closest sentences to yours:</h4>";
+      html += "<ol>";
+      for (let i = 0; i < top3.length; i++) {
+        html += "<li>" + top3[i].sentence +
+                ' — <span class="score">' + top3[i].score.toFixed(3) + "</span></li>";
+      }
+      html += "</ol></div>";
+
+      outputDiv.innerHTML = html;
+
+      // Re-render the chips into the container we just rebuilt
+      if (vocabulary) {
+        runTokenize(userSentence, "try-own-chips");
+      }
+    });
+
+    // ================================================================
+    // SOFTMAX HELPER (shared by Self-Attention & Next-Token Prediction)
+    // ================================================================
+    // WHAT THIS DOES: Turns a list of raw scores ("logits") into
+    // probabilities that all add up to 1 (100%).
+    // Higher temperature spreads the probabilities out; lower makes
+    // the biggest score dominate.
+    function softmax(scores, temperature) {
+      let temp = temperature || 1.0;
+      let scaled = scores.map(function (s) { return s / temp; });
+      let maxVal = Math.max.apply(null, scaled);
+      let exps = scaled.map(function (s) { return Math.exp(s - maxVal); });
+      let sum = exps.reduce(function (a, b) { return a + b; }, 0);
+      return exps.map(function (e) { return e / sum; });
+    }
+
+    // ================================================================
+    // PART 3 — SELF-ATTENTION
+    // ================================================================
+    // WHAT THIS DOES: Splits the sentence into words, embeds each word,
+    // and computes how strongly each word "attends" to every other word.
+    // Clicking any word lets you inspect its attention weights.
+    let attnWords = [];
+    let attnVectors = [];
+    let selectedAttnIndex = 0;
+
+    // WHAT THIS DOES: Turns a single word into a small 16-number vector
+    // based on its letters and length so attention can compare words.
+    function wordToVector(word) {
+      let clean = word.toLowerCase().replace(/[^a-z]/g, "");
+      let vec = new Array(16).fill(0);
+      for (let i = 0; i < clean.length; i++) {
+        let code = clean.charCodeAt(i) - 97;
+        vec[code % 16] += 1;
+        if (i + 1 < clean.length) {
+          let pair = (clean.charCodeAt(i) * 7 + clean.charCodeAt(i + 1)) % 16;
+          vec[pair] += 0.5;
+        }
+      }
+      // Also include a small length signal
+      vec[15] += clean.length * 0.2;
+      let norm = Math.sqrt(vec.reduce(function (s, x) { return s + x * x; }, 0));
+      if (norm > 0) {
+        vec = vec.map(function (x) { return x / norm; });
+      }
+      return vec;
+    }
+
+    // WHAT THIS DOES: Computes attention weights for the currently
+    // selected word and draws both the clickable word chips and bars.
+    function renderAttention() {
+      if (attnWords.length === 0) return;
+
+      let causal = document.getElementById("attn-causal").checked;
+      let queryVec = attnVectors[selectedAttnIndex];
+
+      // Compute raw scores = dot(Q, K) + small proximity bonus
+      let rawScores = [];
+      for (let j = 0; j < attnWords.length; j++) {
+        if (causal && j > selectedAttnIndex) {
+          // Future words are masked out with a huge negative score
+          rawScores.push(-1e9);
+        } else {
+          let sim = cosineSimilarity(queryVec, attnVectors[j]);
+          let dist = Math.abs(selectedAttnIndex - j);
+          let proximity = 1 / (1 + dist * 0.5);
+          // Scale up slightly so differences are easy to see after softmax
+          rawScores.push((sim * 2.5) + (proximity * 1.2));
+        }
+      }
+
+      let weights = softmax(rawScores, 1.0);
+
+      // Build clickable word chips shaded by attention weight
+      let html = '<p class="helper-note">Click any word below to see what it pays attention to (selected word has an orange border):</p>';
+      html += '<div class="attn-words">';
+      for (let i = 0; i < attnWords.length; i++) {
+        let isSelected = (i === selectedAttnIndex);
+        let isMasked = causal && (i > selectedAttnIndex);
+        let w = weights[i];
+        let alpha = isMasked ? 0 : (0.1 + w * 0.85).toFixed(2);
+        let bg = isMasked ? "#e9ecf0" : "rgba(74, 108, 247, " + alpha + ")";
+        let textCol = (!isMasked && w > 0.35) ? "#ffffff" : "#1e1e1e";
+        let classes = "attn-word" + (isSelected ? " selected" : "") + (isMasked ? " masked" : "");
+
+        html += '<button type="button" class="' + classes + '" data-idx="' + i + '" ';
+        html += 'style="background:' + bg + ';color:' + textCol + ';margin-top:0;">';
+        html += attnWords[i];
+        html += "</button>";
+      }
+      html += "</div>";
+
+      // Build bar breakdown
+      html += '<div class="attn-bars">';
+      for (let i = 0; i < attnWords.length; i++) {
+        let pct = (weights[i] * 100).toFixed(1);
+        html += '<div class="prob-row">';
+        html += '  <span class="prob-label">' + attnWords[i] + "</span>";
+        html += '  <div class="prob-track"><div class="prob-fill" style="width:' + pct + '%"></div></div>';
+        html += '  <span class="prob-pct">' + pct + "%</span>";
+        html += "</div>";
+      }
+      html += "</div>";
+
+      let outDiv = document.getElementById("attn-output");
+      outDiv.innerHTML = html;
+
+      // Wire click handlers on every word chip
+      let btns = outDiv.querySelectorAll(".attn-word");
+      for (let i = 0; i < btns.length; i++) {
+        btns[i].addEventListener("click", function () {
+          selectedAttnIndex = parseInt(this.getAttribute("data-idx"), 10);
+          renderAttention();
+        });
+      }
+    }
+
+    document.getElementById("btn-attention").addEventListener("click", function () {
+      let sentence = document.getElementById("attn-sentence").value.trim();
+      if (!sentence) return;
+
+      attnWords = sentence.split(/\s+/);
+      attnVectors = attnWords.map(wordToVector);
+      selectedAttnIndex = attnWords.length - 1; // start on last word
+      renderAttention();
+    });
+
+    document.getElementById("attn-causal").addEventListener("change", function () {
+      if (attnWords.length > 0) {
+        renderAttention();
+      }
+    });
+
+    // ================================================================
+    // PART 4 — NEXT-TOKEN PREDICTION (SOFTMAX & TEMPERATURE)
+    // ================================================================
+    // WHAT THIS DOES: Stores example prompts with raw model scores
+    // ("logits") for candidate next words, then uses softmax +
+    // temperature to show live probabilities and sample a next word.
+    const PREDICTION_PROMPTS = {
+      cat: {
+        text: "The cat sat on the",
+        candidates: [
+          { word: "mat",    logit: 4.6 },
+          { word: "rug",    logit: 3.9 },
+          { word: "floor",  logit: 3.4 },
+          { word: "couch",  logit: 2.8 },
+          { word: "table",  logit: 2.1 },
+          { word: "moon",   logit: 0.4 }
+        ]
+      },
+      python: {
+        text: "I love programming in",
+        candidates: [
+          { word: "Python",     logit: 4.8 },
+          { word: "JavaScript", logit: 4.1 },
+          { word: "Rust",       logit: 3.2 },
+          { word: "Java",       logit: 2.9 },
+          { word: "C++",        logit: 2.5 },
+          { word: "silence",    logit: 0.3 }
+        ]
+      },
+      market: {
+        text: "The stock market",
+        candidates: [
+          { word: "crashed",  logit: 4.2 },
+          { word: "rallied",  logit: 3.9 },
+          { word: "opened",   logit: 3.5 },
+          { word: "fell",     logit: 3.1 },
+          { word: "stabilized", logit: 2.0 },
+          { word: "danced",   logit: 0.2 }
+        ]
+      }
+    };
+
+    // WHAT THIS DOES: Recomputes softmax probabilities for the current
+    // prompt and temperature, then draws the horizontal probability bars.
+    function renderPredictionBars() {
+      let key = document.getElementById("pred-prompt").value;
+      let temp = parseFloat(document.getElementById("temp-slider").value);
+      let promptData = PREDICTION_PROMPTS[key];
+
+      let logits = promptData.candidates.map(function (c) { return c.logit; });
+      let probs = softmax(logits, temp);
+
+      let html = "";
+      for (let i = 0; i < promptData.candidates.length; i++) {
+        let word = promptData.candidates[i].word;
+        let pct = (probs[i] * 100).toFixed(1);
+        html += '<div class="prob-row">';
+        html += '  <span class="prob-label">' + word + "</span>";
+        html += '  <div class="prob-track"><div class="prob-fill" style="width:' + pct + '%"></div></div>';
+        html += '  <span class="prob-pct">' + pct + "%</span>";
+        html += "</div>";
+      }
+
+      document.getElementById("pred-bars").innerHTML = html;
+      return { promptData: promptData, probs: probs };
+    }
+
+    document.getElementById("pred-prompt").addEventListener("change", function () {
+      document.getElementById("pred-sampled").innerHTML = "";
+      renderPredictionBars();
+    });
+
+    document.getElementById("temp-slider").addEventListener("input", function () {
+      document.getElementById("temp-value").textContent = parseFloat(this.value).toFixed(1);
+      renderPredictionBars();
+    });
+
+    // WHAT THIS DOES: Picks a random candidate word where higher
+    // probability words are more likely to be chosen.
+    document.getElementById("btn-sample").addEventListener("click", function () {
+      let state = renderPredictionBars();
+      let r = Math.random();
+      let cumulative = 0;
+      let chosen = state.promptData.candidates[state.promptData.candidates.length - 1].word;
+
+      for (let i = 0; i < state.probs.length; i++) {
+        cumulative += state.probs[i];
+        if (r <= cumulative) {
+          chosen = state.promptData.candidates[i].word;
+          break;
+        }
+      }
+
+      document.getElementById("pred-sampled").innerHTML =
+        '<div class="sampled-result">Sampled completion: <strong>' +
+        state.promptData.text + " " + chosen + "</strong></div>";
+    });
+
+    // WHAT THIS DOES: Draw the initial probability bars on page load.
+    renderPredictionBars();
+  </script>
+</body>
+</html>
